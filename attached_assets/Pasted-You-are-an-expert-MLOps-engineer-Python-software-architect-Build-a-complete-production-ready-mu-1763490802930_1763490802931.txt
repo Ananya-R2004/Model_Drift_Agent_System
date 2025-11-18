@@ -1,0 +1,283 @@
+You are an expert MLOps engineer + Python software architect.
+Build a complete, production-ready, multi-agent system called:
+“Model Drift Remediation Agent System”.
+
+The system should automatically:
+
+Monitor a deployed ML model
+
+Detect drift (data drift + performance drift)
+
+Trigger retraining
+
+Redeploy updated model
+
+Report all actions (logging + status notifications)
+
+Everything must be free, local, and use Python only.
+
+Build the entire system inside Replit with clean folder structure, config-driven design, logging, pipelines, and modular agents.
+
+✅ 1. Create the EXACT Folder Structure
+ModelDriftAgentSystem/
+│
+├── data/
+│   ├── raw/
+│   ├── processed/
+│
+├── model/
+│   ├── model.pkl
+│
+├── agents/
+│   ├── monitoring_agent.py
+│   ├── drift_detection_agent.py
+│   ├── retraining_agent.py
+│   ├── deployment_agent.py
+│   ├── reporter_agent.py
+│
+├── pipeline/
+│   ├── preprocess.py
+│   ├── train.py
+│   ├── evaluate.py
+│
+├── utils/
+│   ├── logger.py
+│   ├── load_data.py
+│   ├── config_loader.py
+│
+├── config/
+│   ├── config.yaml
+│
+├── logs/
+│   ├── app.log
+│
+├── main.py
+├── requirements.txt
+
+✅ 2. Install Only Free Libraries
+
+Use:
+
+numpy
+pandas
+scikit-learn
+matplotlib
+pyyaml
+joblib
+
+
+No paid tools. No cloud. Everything must run locally.
+
+✅ 3. Add Core Components
+A. config/config.yaml
+
+Include:
+
+model path
+
+drift thresholds
+
+dataset paths
+
+evaluation frequency
+
+train-test split
+
+random seeds
+
+Use YAML and load dynamically using a config loader.
+
+B. utils/logger.py
+
+Create a centralized logger:
+
+file-based logging (logs/app.log)
+
+timestamps
+
+log levels (INFO, ERROR)
+
+shared by all agents
+
+C. utils/config_loader.py
+
+Function that loads YAML as Python dict.
+
+✅ 4. Build Full Data Pipeline (pipeline/ folder)
+pipeline/preprocess.py
+
+load dataset (from sklearn built-in)
+
+clean
+
+scale
+
+split train/test
+
+return processed data
+
+pipeline/train.py
+
+train baseline ML model
+
+save as model/model.pkl using joblib
+
+log training metrics
+
+pipeline/evaluate.py
+
+evaluate model against test set
+
+return evaluation score (accuracy/F1/etc.)
+
+✅ 5. Implement Each Multi-Agent Component (agents/ folder)
+
+Build them as independent, modular, event-driven Python classes.
+
+1. Monitoring Agent
+
+Responsibilities:
+
+load current model
+
+load incoming new data
+
+compute predictions
+
+compute rolling accuracy
+
+log performance metrics
+
+if degradation → notify Drift Detection Agent
+
+2. Drift Detection Agent
+
+Responsibilities:
+
+compare current performance vs baseline
+
+detect drift using:
+
+statistical tests (KS test / PSI optional)
+
+sliding-window accuracy drop
+
+if drift detected → trigger Retraining Agent
+
+3. Retraining Agent
+
+Responsibilities:
+
+call pipeline/preprocess.py
+
+call pipeline/train.py
+
+generate new model.pkl
+
+version models (model_v1.pkl, v2…)
+
+notify Deployment Agent
+
+4. Deployment Agent
+
+Responsibilities:
+
+load new trained model
+
+replace old model.pkl
+
+log deployment event
+
+confirm update
+
+5. Reporter Agent
+
+Responsibilities:
+
+read logs
+
+generate summary
+
+print alerts like:
+
+"Drift detected"
+
+"Retraining triggered"
+
+"Model redeployed successfully"
+
+✅ 6. Create main.py — Orchestrator
+
+This file should simulate the full lifecycle:
+
+Train baseline model
+
+Start monitoring loop
+
+Introduce drift (simulate by altering data distribution)
+
+Detect drift
+
+Trigger retraining
+
+Redeploy new model
+
+Reporter logs final status
+
+Should run end-to-end without manual input.
+
+✅ 7. Code Requirements & Constraints
+
+Use OOP approach (classes for every agent)
+
+Use publish-subscribe style internal architecture
+
+Agents communicate using Python function calls (no external APIs)
+
+Use local state and config values
+
+Everything should be deterministic and reproducible
+
+Logging must clearly show the sequence of events
+
+Handle errors safely
+
+Extremely clean code
+
+Add docstrings + comments explaining logic
+
+Keep it simple but production-like
+
+🔥 8. Add Optional Enhancements (if time permits)
+
+model versioning using timestamps
+
+statistical drift detection (PSI or KS test)
+
+visual drift plots using matplotlib
+
+evaluation metrics comparison chart
+
+a final PDF-like report in markdown
+
+🎯 FINAL OBJECTIVE
+
+Generate the ENTIRE runnable Python project, across all files and folders, exactly as defined above.
+
+The final system should:
+
+Train a model
+
+Monitor live data
+
+Detect drift
+
+Retrain automatically
+
+Redeploy
+
+Log everything
+
+Report actions
+
+Run as a full local MLOps agent-based solution

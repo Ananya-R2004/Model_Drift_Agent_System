@@ -1,0 +1,38 @@
+# Model Drift Remediation Agent System Configuration
+
+model:
+  path: "model/model.pkl"
+  version_prefix: "model_v"
+  baseline_version: 1
+
+data:
+  raw_path: "data/raw/"
+  processed_path: "data/processed/"
+  dataset_name: "iris"
+  train_test_split: 0.3
+  random_seed: 42
+
+drift_detection:
+  performance_threshold: 0.15
+  min_samples: 30
+  ks_test_threshold: 0.05
+  window_size: 100
+
+monitoring:
+  evaluation_frequency: 10
+  baseline_accuracy: null
+
+training:
+  algorithm: "RandomForest"
+  n_estimators: 100
+  max_depth: 10
+  random_state: 42
+
+logging:
+  log_file: "logs/app.log"
+  log_level: "INFO"
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+
+reporting:
+  enable_plots: true
+  plot_output_path: "logs/"
