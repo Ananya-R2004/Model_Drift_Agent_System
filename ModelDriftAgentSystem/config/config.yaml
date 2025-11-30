@@ -17,6 +17,12 @@ drift_detection:
   min_samples: 30
   ks_test_threshold: 0.05
   window_size: 100
+  histogram_bins: 20
+  kl_divergence_threshold: 0.5
+  jensen_shannon_threshold: 0.3
+  wasserstein_threshold: 0.5
+  psi_threshold: 0.25
+  combined_score_threshold: 0.6
 
 monitoring:
   evaluation_frequency: 10
@@ -36,3 +42,29 @@ logging:
 reporting:
   enable_plots: true
   plot_output_path: "logs/"
+
+notifications:
+  email:
+    enabled: false
+    smtp_server: "smtp.gmail.com"
+    smtp_port: 587
+    sender_email: ""
+    sender_password: ""
+    recipients: []
+  
+  sms:
+    enabled: true
+    phone_numbers: []
+  
+  webhooks:
+    slack_enabled: false
+    slack_url: ""
+    discord_enabled: false
+    discord_url: ""
+  
+  alerts:
+    on_drift_detected: true
+    on_retraining_start: true
+    on_retraining_complete: true
+    on_deployment: true
+    on_error: true

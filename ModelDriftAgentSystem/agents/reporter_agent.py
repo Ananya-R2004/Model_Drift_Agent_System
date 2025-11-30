@@ -1,6 +1,7 @@
 """
 Reporter Agent
 Generates reports and summaries of system activities.
+Includes webhook notifications to Slack and Discord.
 """
 
 import os
@@ -13,12 +14,14 @@ import numpy as np
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from utils.logger import AgentLogger
+from notifications.webhook_alerts import WebhookAlertService
 
 
 class ReporterAgent:
     """
     Generates comprehensive reports about drift detection, retraining,
     and deployment activities.
+    Sends notifications via Slack and Discord webhooks.
     """
     
     def __init__(self, config: dict):
@@ -31,6 +34,8 @@ class ReporterAgent:
         self.config = config
         self.logger = AgentLogger.get_logger()
         self.events = []
+        
+        self.webhook_service = WebhookAlertService(config)
         
     def log_event(self, event_type: str, details: Dict) -> None:
         """
@@ -46,6 +51,45 @@ class ReporterAgent:
             'details': details
         }
         self.events.append(event)
+        
+        self._send_event_webhook(event_type, details)
+    
+    def _send_event_webhook(self, event_type: str, details: Dict) -> None:
+        """
+        Send webhook notification for an event.
+        
+        Args:
+            event_type: Type of event
+            details: Event details
+        """
+        emoji_map = {
+            'initial_training': '🎓',
+            'monitoring_normal': '📊',
+            'drift_introduced': '⚠️',
+            'drift_detection': '🔍',
+            'retraining': '🔄',
+            'deployment': '🚀',
+            'verification': '✅',
+            'error': '❌'
+        }
+        
+        emoji = emoji_map.get(event_type, '📝')
+        
+        message = f"{emoji} **{event_type.upper()}**\n"
+        
+        for key, value in details.items():
+            if isinstance(value, dict):
+                if 'accuracy' in value:
+                    message += f"  • Accuracy: {value['accuracy']:.4f}\n"
+            elif isinstance(value, (int, float)):
+                message += f"  • {key}: {value:.4f}\n" if isinstance(value, float) else f"  • {key}: {value}\n"
+            elif isinstance(value, bool):
+                message += f"  • {key}: {'Yes' if value else 'No'}\n"
+            elif key not in ['ks_statistics', 'feature_metrics']:
+                message += f"  • {key}: {value}\n"
+        
+        self.webhook_service.send_slack_alert(message)
+        self.webhook_service.send_discord_alert(message)
     
     def generate_summary_report(self) -> str:
         """
@@ -93,6 +137,12 @@ class ReporterAgent:
         
         self.logger.info("Summary report generated")
         
+        self.webhook_service.send_to_all(
+            "📋 **SUMMARY REPORT GENERATED**\n"
+            f"Total Events: {len(self.events)}\n"
+            f"Event Types: {', '.join(event_types.keys())}"
+        )
+        
         return report
     
     def print_alert(self, alert_type: str, message: str) -> None:
@@ -125,8 +175,13 @@ class ReporterAgent:
         
         if alert_type == 'ERROR':
             self.logger.error(message)
+            self.webhook_service.send_to_all(f"❌ **ERROR**: {message}")
         elif alert_type == 'WARNING':
             self.logger.warning(message)
+            self.webhook_service.send_to_all(f"⚠️ **WARNING**: {message}")
+        elif alert_type == 'SUCCESS':
+            self.logger.info(message)
+            self.webhook_service.send_to_all(f"✅ **SUCCESS**: {message}")
         else:
             self.logger.info(message)
     
@@ -148,6 +203,7 @@ class ReporterAgent:
             "",
             f"Overall Drift Detected: {drift_results.get('overall_drift_detected', False)}",
             f"Data Drift Detected: {drift_results.get('data_drift_detected', False)}",
+            f"Advanced Drift Detected: {drift_results.get('advanced_drift_detected', False)}",
             f"Performance Drift Detected: {drift_results.get('performance_drift_detected', False)}",
             ""
         ]
@@ -165,11 +221,24 @@ class ReporterAgent:
             details = drift_results['data_drift_details']
             if details.get('drifted_features'):
                 report_lines.extend([
-                    "DRIFTED FEATURES:",
+                    "DRIFTED FEATURES (KS Test):",
                     f"  Number of features with drift: {details['n_drifted_features']}",
                     f"  Features: {', '.join(details['drifted_features'])}",
                     ""
                 ])
+        
+        if 'advanced_drift_details' in drift_results:
+            advanced = drift_results['advanced_drift_details']
+            if advanced.get('feature_metrics'):
+                report_lines.append("ADVANCED DRIFT METRICS:")
+                for feature, metrics in list(advanced['feature_metrics'].items())[:5]:
+                    report_lines.append(
+                        f"  {feature}: KL={metrics['kl_divergence']:.4f}, "
+                        f"JS={metrics['jensen_shannon']:.4f}, "
+                        f"WS={metrics['wasserstein']:.4f}, "
+                        f"PSI={metrics['psi']:.4f}"
+                    )
+                report_lines.append("")
         
         report_lines.append("=" * 80)
         
@@ -209,6 +278,51 @@ class ReporterAgent:
         plt.close()
         
         self.logger.info(f"Performance plot saved: {output_path}")
+    
+    def plot_drift_metrics(self, drift_results: Dict, output_path: str = None) -> None:
+        """
+        Generate drift metrics visualization.
+        
+        Args:
+            drift_results: Drift detection results with advanced metrics
+            output_path: Path to save the plot
+        """
+        advanced_details = drift_results.get('advanced_drift_details', {})
+        feature_metrics = advanced_details.get('feature_metrics', {})
+        
+        if not feature_metrics:
+            self.logger.warning("No advanced drift metrics to plot")
+            return
+        
+        features = list(feature_metrics.keys())[:6]
+        
+        metrics_names = ['kl_divergence', 'jensen_shannon', 'wasserstein', 'psi']
+        
+        fig, axes = plt.subplots(2, 2, figsize=(12, 10))
+        axes = axes.flatten()
+        
+        for idx, metric_name in enumerate(metrics_names):
+            values = [feature_metrics[f][metric_name] for f in features]
+            axes[idx].bar(range(len(features)), values, color='steelblue')
+            axes[idx].set_xticks(range(len(features)))
+            axes[idx].set_xticklabels([f[:15] for f in features], rotation=45, ha='right')
+            axes[idx].set_title(metric_name.replace('_', ' ').title(), fontsize=12)
+            axes[idx].set_ylabel('Score')
+        
+        plt.suptitle('Drift Metrics by Feature', fontsize=14, fontweight='bold')
+        plt.tight_layout()
+        
+        if output_path is None:
+            output_path = os.path.join(
+                self.config['reporting']['plot_output_path'],
+                f"drift_metrics_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
+            )
+        
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        plt.savefig(output_path, dpi=150, bbox_inches='tight')
+        plt.close()
+        
+        self.logger.info(f"Drift metrics plot saved: {output_path}")
     
     def save_report(self, report: str, filename: str = None) -> str:
         """

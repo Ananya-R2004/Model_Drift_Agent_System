@@ -1,6 +1,7 @@
 """
 Drift Detection Agent
-Detects data drift and concept drift using statistical tests.
+Detects data drift and concept drift using multiple statistical tests.
+Includes KL Divergence, Jensen-Shannon Distance, Wasserstein Distance, and KS test.
 """
 
 import pandas as pd
@@ -13,12 +14,16 @@ import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from utils.logger import AgentLogger
+from utils.drift_metrics import DriftMetrics
+from notifications.email_alerts import EmailAlertService
+from notifications.sms_alerts import SMSAlertService
 
 
 class DriftDetectionAgent:
     """
-    Detects data drift and performance drift using statistical methods.
-    Uses Kolmogorov-Smirnov test and performance-based detection.
+    Detects data drift and performance drift using multiple statistical methods.
+    Uses KS test, KL Divergence, Jensen-Shannon, Wasserstein, and PSI.
+    Sends alerts via email and SMS when drift is detected.
     """
     
     def __init__(self, config: dict):
@@ -32,6 +37,10 @@ class DriftDetectionAgent:
         self.logger = AgentLogger.get_logger()
         self.reference_data = None
         self.drift_detected = False
+        
+        self.drift_metrics = DriftMetrics(config)
+        self.email_service = EmailAlertService(config)
+        self.sms_service = SMSAlertService(config)
         
     def set_reference_data(self, X_reference: pd.DataFrame) -> None:
         """
@@ -95,6 +104,72 @@ class DriftDetectionAgent:
         
         return results
     
+    def detect_advanced_drift(self, X_current: pd.DataFrame) -> Dict:
+        """
+        Detect data drift using multiple statistical tests.
+        Includes KL Divergence, Jensen-Shannon, Wasserstein, and PSI.
+        
+        Args:
+            X_current: Current feature data
+            
+        Returns:
+            Dictionary with comprehensive drift metrics per feature
+        """
+        if self.reference_data is None:
+            raise ValueError("Reference data not set. Call set_reference_data() first.")
+        
+        self.logger.info("Running advanced drift detection with multiple metrics...")
+        
+        feature_metrics = {}
+        drift_features = []
+        
+        for col in X_current.columns:
+            ref_values = self.reference_data[col].values
+            cur_values = X_current[col].values
+            
+            combined_score, details = self.drift_metrics.calculate_combined_drift_score(
+                ref_values, cur_values
+            )
+            
+            feature_metrics[col] = {
+                'kl_divergence': details['metrics']['kl_divergence'],
+                'jensen_shannon': details['metrics']['jensen_shannon'],
+                'wasserstein': details['metrics']['wasserstein'],
+                'psi': details['metrics']['psi'],
+                'combined_score': combined_score,
+                'drift_flags': details['drift_flags'],
+                'any_drift': details['any_drift']
+            }
+            
+            if details['any_drift']:
+                drift_features.append(col)
+        
+        overall_drift = len(drift_features) > 0
+        
+        results = {
+            'drift_detected': overall_drift,
+            'n_drifted_features': len(drift_features),
+            'drifted_features': drift_features,
+            'feature_metrics': feature_metrics
+        }
+        
+        if overall_drift:
+            self.logger.warning(
+                f"Advanced drift detection: {len(drift_features)} features with drift"
+            )
+            for feature in drift_features:
+                metrics = feature_metrics[feature]
+                self.logger.warning(
+                    f"  {feature}: KL={metrics['kl_divergence']:.4f}, "
+                    f"JS={metrics['jensen_shannon']:.4f}, "
+                    f"WS={metrics['wasserstein']:.4f}, "
+                    f"PSI={metrics['psi']:.4f}"
+                )
+        else:
+            self.logger.info("No drift detected in advanced metrics")
+        
+        return results
+    
     def detect_performance_drift(self, baseline_accuracy: float, 
                                 current_accuracy: float) -> bool:
         """
@@ -129,7 +204,7 @@ class DriftDetectionAgent:
     def detect_drift(self, X_current: pd.DataFrame, baseline_accuracy: float,
                     current_accuracy: float) -> Dict:
         """
-        Comprehensive drift detection (data + performance).
+        Comprehensive drift detection (data + performance + advanced metrics).
         
         Args:
             X_current: Current feature data
@@ -142,17 +217,26 @@ class DriftDetectionAgent:
         self.logger.info("Starting comprehensive drift detection...")
         
         data_drift_results = self.detect_data_drift(X_current)
+        
+        advanced_drift_results = self.detect_advanced_drift(X_current)
+        
         performance_drift = self.detect_performance_drift(
             baseline_accuracy, current_accuracy
         )
         
-        overall_drift = data_drift_results['drift_detected'] or performance_drift
+        overall_drift = (
+            data_drift_results['drift_detected'] or 
+            advanced_drift_results['drift_detected'] or 
+            performance_drift
+        )
         
         results = {
             'overall_drift_detected': overall_drift,
             'data_drift_detected': data_drift_results['drift_detected'],
+            'advanced_drift_detected': advanced_drift_results['drift_detected'],
             'performance_drift_detected': performance_drift,
             'data_drift_details': data_drift_results,
+            'advanced_drift_details': advanced_drift_results,
             'baseline_accuracy': baseline_accuracy,
             'current_accuracy': current_accuracy,
             'accuracy_degradation': baseline_accuracy - current_accuracy
@@ -161,10 +245,47 @@ class DriftDetectionAgent:
         if overall_drift:
             self.drift_detected = True
             self.logger.warning("DRIFT DETECTED - Retraining recommended")
+            self._send_drift_alerts(results)
         else:
             self.logger.info("No drift detected - Model performing normally")
         
         return results
+    
+    def _send_drift_alerts(self, drift_results: Dict) -> None:
+        """
+        Send alerts when drift is detected.
+        
+        Args:
+            drift_results: Drift detection results
+        """
+        alerts_config = self.config.get('notifications', {}).get('alerts', {})
+        
+        if not alerts_config.get('on_drift_detected', True):
+            return
+        
+        drifted_features = drift_results.get('data_drift_details', {}).get('drifted_features', [])
+        advanced_details = drift_results.get('advanced_drift_details', {})
+        
+        alert_message = (
+            f"Drift detected in {len(drifted_features)} features: "
+            f"{', '.join(drifted_features[:3])}{'...' if len(drifted_features) > 3 else ''}\n"
+            f"Performance: {drift_results['current_accuracy']:.4f} "
+            f"(baseline: {drift_results['baseline_accuracy']:.4f})"
+        )
+        
+        if advanced_details.get('feature_metrics'):
+            for feature in drifted_features[:2]:
+                if feature in advanced_details['feature_metrics']:
+                    metrics = advanced_details['feature_metrics'][feature]
+                    alert_message += f"\n  {feature}: PSI={metrics['psi']:.3f}"
+        
+        self.email_service.send_email_alert(
+            subject="Drift Detected in ML Model",
+            message=alert_message
+        )
+        
+        sms_message = f"MLOps Alert: Drift detected! {len(drifted_features)} features affected."
+        self.sms_service.send_sms_alert(sms_message)
     
     def calculate_psi(self, reference: np.ndarray, current: np.ndarray, 
                      bins: int = 10) -> float:
@@ -179,18 +300,7 @@ class DriftDetectionAgent:
         Returns:
             PSI value
         """
-        ref_hist, bin_edges = np.histogram(reference, bins=bins)
-        cur_hist, _ = np.histogram(current, bins=bin_edges)
-        
-        ref_percents = ref_hist / len(reference)
-        cur_percents = cur_hist / len(current)
-        
-        ref_percents = np.where(ref_percents == 0, 0.0001, ref_percents)
-        cur_percents = np.where(cur_percents == 0, 0.0001, cur_percents)
-        
-        psi = np.sum((cur_percents - ref_percents) * np.log(cur_percents / ref_percents))
-        
-        return psi
+        return self.drift_metrics.psi(reference, current, bins)
     
     def is_drift_detected(self) -> bool:
         """
